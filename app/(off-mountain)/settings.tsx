@@ -1,12 +1,8 @@
 import { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert, ActivityIndicator, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Alert, ActivityIndicator, ScrollView, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { signOut, deleteUser } from 'firebase/auth';
-import type { Auth } from 'firebase/auth';
-// @ts-ignore
-import { auth as _auth, db, storage } from '@/src/config/firebase';
-// @ts-ignore — auth is `any` from plain JS module
-const auth = _auth as any as Auth; // eslint-disable-line @typescript-eslint/no-explicit-any
+import { auth, db, storage } from '@/src/config/firebase';
 import {
   doc, deleteDoc, collection, query, where, getDocs, writeBatch,
 } from 'firebase/firestore';
@@ -162,6 +158,17 @@ export default function SettingsScreen() {
           </TouchableOpacity>
         </View>
 
+        {/* Legal links */}
+        <View style={styles.legalRow}>
+          <TouchableOpacity onPress={() => Linking.openURL('https://openchair.app/privacy')}>
+            <Text style={styles.legalLink}>Privacy Policy</Text>
+          </TouchableOpacity>
+          <Text style={styles.legalDivider}>·</Text>
+          <TouchableOpacity onPress={() => Linking.openURL('https://openchair.app/terms')}>
+            <Text style={styles.legalLink}>Terms of Service</Text>
+          </TouchableOpacity>
+        </View>
+
         {/* Sign out */}
         <TouchableOpacity style={styles.signOutButton} onPress={handleSignOut}>
           <Text style={styles.signOutText}>Sign Out</Text>
@@ -254,4 +261,13 @@ const styles = StyleSheet.create({
   },
   deleteButtonDisabled: { opacity: 0.5 },
   deleteText: { fontSize: 15, fontWeight: '600', color: '#C62828' },
+
+  legalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 4,
+  },
+  legalLink: { fontSize: 13, color: '#7EB6D9', fontWeight: '500' },
+  legalDivider: { fontSize: 13, color: '#B2BEC3' },
 });

@@ -16,14 +16,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
-// firebase.js is a plain JS module; suppress implicit-any from its exports.
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore
-import { auth as _auth, db, storage } from '@/src/config/firebase';
-import type { Auth } from 'firebase/auth';
-
-// @ts-ignore — _auth is `any` from a plain JS module; cast to typed Auth
-const auth = _auth as any as Auth; // eslint-disable-line @typescript-eslint/no-explicit-any
+import { auth, db, storage } from '@/src/config/firebase';
 
 // ─── Tag row types ────────────────────────────────────────────────────────────
 

@@ -1,5 +1,9 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { initializeAuth, getAuth, getReactNativePersistence } from 'firebase/auth';
+import { initializeAuth, getAuth, type Auth } from 'firebase/auth';
+// Metro resolves firebase/auth to the react-native build which exports getReactNativePersistence;
+// TypeScript uses the web types so we cast here.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const { getReactNativePersistence } = require('firebase/auth') as { getReactNativePersistence: any };
 import { getFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import { getDatabase } from 'firebase/database';
@@ -20,7 +24,7 @@ const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
 
 // Auth with AsyncStorage persistence so sessions survive app restarts.
 // Try/catch guards against initializeAuth being called twice on hot reload.
-let auth;
+let auth: Auth;
 try {
   auth = initializeAuth(app, {
     persistence: getReactNativePersistence(AsyncStorage),

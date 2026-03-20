@@ -37,6 +37,7 @@ import { db } from '@/src/config/firebase';
 import { useProfile, UserProfile, PlannedDate } from '@/src/context/ProfileContext';
 import { useAuth } from '@/src/context/AuthContext';
 import { useAppContext } from '@/src/context/AppContext';
+import { RESORT_BY_ID } from '@/src/data/resorts';
 import { ProfilePreviewModal } from '@/src/components/ProfilePreviewModal';
 import { FlarePickerModal } from '@/src/components/FlarePickerModal';
 import { MatchModal } from '@/src/components/MatchModal';
@@ -111,6 +112,8 @@ export default function UpcomingScreen() {
   const { userProfile } = useProfile();
   const { authState } = useAuth();
   const { gridMode } = useAppContext();
+  const resortId   = userProfile?.resortId ?? 'crystal-mountain-wa';
+  const resortName = RESORT_BY_ID[resortId]?.name ?? 'Crystal Mountain';
 
   const [dateEntries, setDateEntries] = useState<DateEntry[]>([]);
   const [boardLoading, setBoardLoading] = useState(true);
@@ -150,7 +153,7 @@ export default function UpcomingScreen() {
       const promises = [
         getDocs(query(
           collection(db, 'users'),
-          where('resortId', '==', 'crystal-mountain-wa'),
+          where('resortId', '==', resortId),
           where('plannedDateStrings', 'array-contains-any', batch1),
           limit(50),
         )),
@@ -158,7 +161,7 @@ export default function UpcomingScreen() {
       if (batch2.length) {
         promises.push(getDocs(query(
           collection(db, 'users'),
-          where('resortId', '==', 'crystal-mountain-wa'),
+          where('resortId', '==', resortId),
           where('plannedDateStrings', 'array-contains-any', batch2),
           limit(50),
         )));
@@ -419,7 +422,7 @@ export default function UpcomingScreen() {
           <Text style={styles.emptyEmoji}>🎿</Text>
           <Text style={styles.emptyTitle}>No trips planned yet</Text>
           <Text style={styles.emptySubtitle}>
-            Tap "I'm Going" to mark your Crystal Mountain dates and see who else is going.
+            Tap "I'm Going" to mark your {resortName} dates and see who else is going.
           </Text>
           <TouchableOpacity style={styles.emptyButton} onPress={openCalendar}>
             <Text style={styles.emptyButtonText}>Mark My Dates</Text>
@@ -454,7 +457,7 @@ export default function UpcomingScreen() {
           </View>
 
           <Text style={styles.calendarHint}>
-            Tap dates you plan to visit Crystal Mountain
+            Tap dates you plan to visit {resortName}
           </Text>
 
           {/* Group size stepper */}

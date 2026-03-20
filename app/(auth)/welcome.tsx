@@ -1,23 +1,11 @@
 import { useState } from 'react';
-import { View, Text, StyleSheet, ActivityIndicator, Alert, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, ActivityIndicator, Alert, TouchableOpacity, Linking } from 'react-native';
 import * as AppleAuthentication from 'expo-apple-authentication';
-import { OAuthProvider, signInWithCredential, signInAnonymously } from 'firebase/auth';
+import { OAuthProvider, signInWithCredential } from 'firebase/auth';
 import { auth } from '@/src/config/firebase';
 
 export default function WelcomeScreen() {
   const [loading, setLoading] = useState(false);
-
-  // TODO: REMOVE BEFORE PRODUCTION — dev-only anonymous auth for simulator testing
-  async function handleDevSignIn() {
-    setLoading(true);
-    try {
-      await signInAnonymously(auth);
-    } catch (error) {
-      Alert.alert('Dev sign in failed', 'Could not sign in anonymously.');
-    } finally {
-      setLoading(false);
-    }
-  }
 
   async function handleAppleSignIn() {
     setLoading(true);
@@ -37,8 +25,9 @@ export default function WelcomeScreen() {
       await signInWithCredential(auth, firebaseCredential);
       // onAuthStateChanged in AuthContext picks up the new user →
       // RootRedirect handles navigation automatically
-    } catch (error: any) {
-      if (error?.code !== 'ERR_REQUEST_CANCELED') {
+    } catch (error: unknown) {
+      const code = (error as { code?: string })?.code;
+      if (code !== 'ERR_REQUEST_CANCELED') {
         Alert.alert('Sign in failed', 'Something went wrong. Please try again.');
       }
     } finally {
@@ -49,10 +38,10 @@ export default function WelcomeScreen() {
   return (
     <View style={styles.container}>
       <View style={styles.hero}>
-        <Text style={styles.logo}>⛷</Text>
+        <Text style={styles.logo}>🚡</Text>
         <Text style={styles.title}>OpenChair</Text>
         <Text style={styles.subtitle}>
-          Find your ski partner{'\n'}at Crystal Mountain
+          Meet skiers & riders{'\n'}at Crystal Mountain and Stevens Pass
         </Text>
       </View>
 
@@ -68,13 +57,22 @@ export default function WelcomeScreen() {
             onPress={handleAppleSignIn}
           />
         )}
-        {/* TODO: REMOVE BEFORE PRODUCTION — dev-only button for simulator testing */}
-        <TouchableOpacity onPress={handleDevSignIn} style={styles.devButton}>
-          <Text style={styles.devButtonText}>Dev Sign In (Testing Only)</Text>
-        </TouchableOpacity>
 
         <Text style={styles.disclaimer}>
-          By signing in you agree to our Terms of Service
+          By signing in you agree to our{' '}
+          <Text
+            style={styles.disclaimerLink}
+            onPress={() => Linking.openURL('https://openchair.app/terms')}
+          >
+            Terms of Service
+          </Text>
+          {' '}and{' '}
+          <Text
+            style={styles.disclaimerLink}
+            onPress={() => Linking.openURL('https://openchair.app/privacy')}
+          >
+            Privacy Policy
+          </Text>
         </Text>
       </View>
     </View>
@@ -120,15 +118,12 @@ const styles = StyleSheet.create({
   },
   disclaimer: {
     fontSize: 12,
-    color: '#636E72',
-    textAlign: 'center',
-  },
-  devButton: {
-    paddingVertical: 8,
-  },
-  devButtonText: {
-    fontSize: 13,
     color: '#B2BEC3',
     textAlign: 'center',
+    lineHeight: 18,
+  },
+  disclaimerLink: {
+    color: '#7EB6D9',
+    fontWeight: '500',
   },
 });

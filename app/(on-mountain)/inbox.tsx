@@ -266,7 +266,7 @@ function ChatModal({ chat, currentUid, onClose }: ChatModalProps) {
           {/* ── Ephemeral banner ─────────────────────────────────────── */}
           <View style={chatStyles.ephemeralbanner}>
             <Text style={chatStyles.ephemeralText}>
-              ⏱  Chat stays alive while you're both at Crystal Mountain
+              ⏱  Chat stays alive while you're both on the mountain
             </Text>
           </View>
 

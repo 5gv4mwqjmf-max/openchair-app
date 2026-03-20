@@ -32,6 +32,8 @@ import {
 import { db } from '@/src/config/firebase';
 import { useAuth } from '@/src/context/AuthContext';
 import { useAppContext } from '@/src/context/AppContext';
+import { useLocation } from '@/src/context/LocationContext';
+import { RESORT_BY_ID } from '@/src/data/resorts';
 import { UserProfile } from '@/src/context/ProfileContext';
 import { ProfilePreviewModal } from '@/src/components/ProfilePreviewModal';
 import { FlarePickerModal } from '@/src/components/FlarePickerModal';
@@ -232,8 +234,10 @@ const cardStyles = StyleSheet.create({
 // ─── Grid screen ──────────────────────────────────────────────────────────────
 
 export default function GridScreen() {
-  const { authState }             = useAuth();
-  const { gridMode, setGridMode } = useAppContext();
+  const { authState }               = useAuth();
+  const { gridMode, setGridMode }   = useAppContext();
+  const { currentResortId }         = useLocation();
+  const resortName = currentResortId ? (RESORT_BY_ID[currentResortId]?.shortName ?? 'the mountain') : 'the mountain';
 
   const [users,        setUsers]        = useState<UserProfile[]>([]);
   const [loading,      setLoading]      = useState(true);
@@ -278,6 +282,7 @@ export default function GridScreen() {
   // ── Real-time Firestore listener ──────────────────────────────────────────
 
   useEffect(() => {
+    if (!currentResortId) return; // shouldn't happen on this screen, but guard anyway
     setLoading(true);
     setUsers([]);
 
@@ -288,7 +293,7 @@ export default function GridScreen() {
     const q = query(
       collection(db, 'users'),
       where('isAtResort', '==', true),
-      where('resortId',   '==', 'crystal-mountain-wa'),
+      where('resortId',   '==', currentResortId),
       where('lookingFor', 'in', lookingForValues),
       orderBy('lastSeenAt', 'desc'),
       limit(50),
@@ -311,7 +316,7 @@ export default function GridScreen() {
     );
 
     return () => unsubscribe();
-  }, [gridMode, authState?.uid, blockedUids]);
+  }, [gridMode, authState?.uid, blockedUids, currentResortId]);
 
   // ── Render ────────────────────────────────────────────────────────────────
 
@@ -368,9 +373,9 @@ export default function GridScreen() {
             {filterCount > 0
               ? 'Try adjusting your filters to see more people.'
               : gridMode === 'dating'
-                ? 'No one looking for dates at Crystal right now.'
-                : 'No ski buddies at Crystal right now.'}
-            {filterCount === 0 && '\nCheck back soon or use Settings → Seed Test Users.'}
+                ? `No one looking for dates at ${resortName} right now.`
+                : `No ski buddies at ${resortName} right now.`}
+            {filterCount === 0 && '\nCheck back soon — be the first one on the mountain!'}
           </Text>
           {filterCount > 0 && (
             <TouchableOpacity

@@ -7,15 +7,10 @@ import {
   doc, updateDoc, deleteDoc, collection, query, where, getDocs, writeBatch,
 } from 'firebase/firestore';
 import { ref, deleteObject } from 'firebase/storage';
-import { useLocation } from '@/src/context/LocationContext';
 import { useProfile } from '@/src/context/ProfileContext';
 import { useSkiStats } from '@/src/context/SkiStatsContext';
-import { seedTestUsers } from '@/src/utils/seedTestUsers';
 
 export default function SettingsScreen() {
-  // TODO: REMOVE BEFORE PRODUCTION — dev-only controls
-  const { simulateAtResort, setSimulateAtResort } = useLocation();
-  const [seeding, setSeeding] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   const { userProfile } = useProfile();
@@ -126,25 +121,11 @@ export default function SettingsScreen() {
     ]);
   }
 
-  // TODO: REMOVE BEFORE PRODUCTION
-  async function handleSeedUsers() {
-    setSeeding(true);
-    try {
-      await seedTestUsers();
-      Alert.alert('Done', '12 test users seeded. The Grid will update automatically.');
-    } catch {
-      Alert.alert('Error', 'Failed to seed users. Check your Firestore connection.');
-    } finally {
-      setSeeding(false);
-    }
-  }
-
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView contentContainerStyle={styles.scroll}>
 
         <Text style={styles.heading}>Settings</Text>
-        <Text style={styles.sub}>On-Mountain</Text>
 
         {/* ── Ski Tracking ────────────────────────────────────────────── */}
         <View style={styles.section}>
@@ -210,33 +191,6 @@ export default function SettingsScreen() {
           </View>
         </View>
 
-        {/* ── TODO: REMOVE BEFORE PRODUCTION — Dev Tools ─────────────── */}
-        <View style={styles.devSection}>
-          <Text style={styles.devSectionLabel}>⚠️ Dev Tools — Remove Before Production</Text>
-
-          {/* Simulate off-mountain (disable simulation) */}
-          <TouchableOpacity
-            style={[styles.devButton, !simulateAtResort && styles.devButtonActive]}
-            onPress={() => setSimulateAtResort(false)}
-            disabled={!simulateAtResort}
-          >
-            <Text style={[styles.devButtonText, !simulateAtResort && styles.devButtonTextActive]}>
-              {simulateAtResort ? 'Go Back Off-Mountain' : '✓ Using Real GPS'}
-            </Text>
-          </TouchableOpacity>
-
-          {/* Seed test users */}
-          <TouchableOpacity
-            style={[styles.devButton, seeding && styles.devButtonDisabled]}
-            onPress={handleSeedUsers}
-            disabled={seeding}
-          >
-            {seeding
-              ? <ActivityIndicator color="#636E72" size="small" />
-              : <Text style={styles.devButtonText}>Seed Test Users (12)</Text>}
-          </TouchableOpacity>
-        </View>
-
         {/* Legal links */}
         <View style={styles.legalRow}>
           <TouchableOpacity onPress={() => Linking.openURL('https://openchair.app/privacy')}>
@@ -277,48 +231,6 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   heading: { fontSize: 26, fontWeight: '700', color: '#2D3436', letterSpacing: -0.3 },
-  sub:     { fontSize: 15, color: '#636E72' },
-
-  // Dev section
-  devSection: {
-    width: '100%',
-    marginTop: 8,
-    backgroundColor: '#FFF8E1',
-    borderRadius: 14,
-    padding: 16,
-    gap: 10,
-    borderWidth: 1,
-    borderColor: '#FFE082',
-  },
-  devSectionLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#F57F17',
-    marginBottom: 4,
-  },
-  devButton: {
-    backgroundColor: '#F5F5F5',
-    borderRadius: 10,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#E0E0E0',
-  },
-  devButtonActive: {
-    backgroundColor: '#E8F5E9',
-    borderColor: '#81C9A3',
-  },
-  devButtonDisabled: { opacity: 0.5 },
-  devButtonText: {
-    fontSize: 14,
-    color: '#636E72',
-    fontWeight: '500',
-  },
-  devButtonTextActive: {
-    color: '#2E7D32',
-    fontWeight: '600',
-  },
 
   // Ski tracking section
   section: {

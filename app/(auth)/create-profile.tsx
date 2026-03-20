@@ -238,7 +238,7 @@ export default function CreateProfileScreen() {
           : {}),
         showMe,
         isAtResort: false,
-        resortId: 'crystal-mountain-wa',
+        resortId: null,
         plannedDates: [],
         plannedDateStrings: [],
         flaresRemaining: 10,

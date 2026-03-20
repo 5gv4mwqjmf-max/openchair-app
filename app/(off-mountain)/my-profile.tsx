@@ -1,13 +1,16 @@
+import { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { useProfile } from '@/src/context/ProfileContext';
 import { SnowStatBadge } from '@/src/components/SnowStatBadge';
+import { EditProfileModal } from '@/src/components/EditProfileModal';
 
 const PLANNED_DATE_LIMIT = 5; // how many upcoming dates to preview
 
 export default function MyProfileScreen() {
   const { userProfile } = useProfile();
+  const [editVisible, setEditVisible] = useState(false);
 
   if (!userProfile) {
     return (
@@ -26,11 +29,18 @@ export default function MyProfileScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
+      {userProfile && (
+        <EditProfileModal
+          visible={editVisible}
+          profile={userProfile}
+          onClose={() => setEditVisible(false)}
+        />
+      )}
 
       {/* Off-mountain banner */}
       <View style={styles.offMountainBanner}>
         <Text style={styles.offMountainText}>
-          🏔  You're off-mountain — get to Crystal to connect
+          🏔  You're off-mountain — head to the mountain to connect
         </Text>
       </View>
 
@@ -76,8 +86,7 @@ export default function MyProfileScreen() {
           <Text style={styles.nameText}>
             {userProfile.displayName}, {userProfile.age}
           </Text>
-          {/* Edit button placeholder — wired up in a future build step */}
-          <TouchableOpacity style={styles.editButton} activeOpacity={0.75}>
+          <TouchableOpacity style={styles.editButton} onPress={() => setEditVisible(true)} activeOpacity={0.75}>
             <Text style={styles.editButtonText}>Edit</Text>
           </TouchableOpacity>
         </View>

@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "SkiConnect",
-    "slug": "SkiConnect",
+    "name": "OpenChair",
+    "slug": "openchair",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",

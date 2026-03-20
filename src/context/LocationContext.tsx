@@ -3,55 +3,33 @@ import * as Location from 'expo-location';
 import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/src/config/firebase';
 import { useAuth } from './AuthContext';
+import { detectResort } from '@/src/data/resorts';
 
-// Crystal Mountain, WA bounding box
-const BOUNDS = {
-  north: 46.9400,
-  south: 46.9200,
-  east: -121.4600,
-  west: -121.5000,
-};
-
-const CHECK_INTERVAL_MS  = 60_000;        // Re-check GPS every 60 seconds
-const WRITE_THROTTLE_MS  = 5 * 60_000;   // Write isAtResort to Firestore at most once per 5 min
-
-function isInsideBounds(lat: number, lng: number): boolean {
-  return (
-    lat >= BOUNDS.south &&
-    lat <= BOUNDS.north &&
-    lng >= BOUNDS.west &&
-    lng <= BOUNDS.east
-  );
-}
+const CHECK_INTERVAL_MS = 60_000;       // Re-check GPS every 60 seconds
+const WRITE_THROTTLE_MS = 5 * 60_000;  // Write isAtResort to Firestore at most once per 5 min
 
 export type LocationState = 'checking' | 'at-resort' | 'off-mountain' | 'permission-denied';
 
 interface LocationContextValue {
   locationState: LocationState;
-  // TODO: REMOVE BEFORE PRODUCTION — dev-only simulation toggle
-  simulateAtResort: boolean;
-  setSimulateAtResort: (value: boolean) => void;
+  /** ID of the resort the user is currently at, or null if off-mountain. */
+  currentResortId: string | null;
 }
 
 const LocationContext = createContext<LocationContextValue | null>(null);
 
 export function LocationProvider({ children }: { children: ReactNode }) {
   const { authState } = useAuth();
-  const [gpsState, setGpsState]           = useState<LocationState>('checking');
-  // TODO: REMOVE BEFORE PRODUCTION — dev-only flag
-  const [simulateAtResort, setSimulateAtResort] = useState(false);
-  const lastWriteRef  = useRef<number>(0);
-  const intervalRef   = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  // Simulation overrides GPS. Also writes isAtResort to Firestore so security rules allow
-  // flare creation during dev testing. TODO: REMOVE Firestore write before production.
-  const locationState: LocationState = simulateAtResort ? 'at-resort' : gpsState;
+  const [locationState, setLocationState] = useState<LocationState>('checking');
+  const [currentResortId, setCurrentResortId] = useState<string | null>(null);
+  const lastWriteRef = useRef<number>(0);
+  const intervalRef  = useRef<ReturnType<typeof setInterval> | null>(null);
 
   async function checkLocation() {
     try {
       const { status } = await Location.getForegroundPermissionsAsync();
       if (status !== 'granted') {
-        setGpsState('permission-denied');
+        setLocationState('permission-denied');
         return;
       }
 
@@ -61,54 +39,46 @@ export function LocationProvider({ children }: { children: ReactNode }) {
 
       // Coordinates live only in memory — never written to Firestore
       const { latitude, longitude } = position.coords;
-      const atResort = isInsideBounds(latitude, longitude);
-      setGpsState(atResort ? 'at-resort' : 'off-mountain');
+      const resort = detectResort(latitude, longitude);
 
-      // Throttled Firestore write: update isAtResort at most once per 5 minutes
-      // Never writes when in simulation mode — simulation is dev-only and local-only
-      if (authState && !simulateAtResort) {
+      setLocationState(resort ? 'at-resort' : 'off-mountain');
+      setCurrentResortId(resort?.id ?? null);
+
+      // Throttled Firestore write: update isAtResort + resortId at most once per 5 min
+      if (authState) {
         const now = Date.now();
         if (now - lastWriteRef.current >= WRITE_THROTTLE_MS) {
           lastWriteRef.current = now;
           await updateDoc(doc(db, 'users', authState.uid), {
-            isAtResort: atResort,
-            lastSeenAt: serverTimestamp(),
+            isAtResort:  !!resort,
+            resortId:    resort?.id ?? null,
+            lastSeenAt:  serverTimestamp(),
           });
         }
       }
     } catch {
       // GPS failure → default to off-mountain. Never assume the user is at the resort.
-      setGpsState((prev) => (prev === 'checking' ? 'off-mountain' : prev));
+      setLocationState((prev) => (prev === 'checking' ? 'off-mountain' : prev));
     }
   }
 
   async function requestAndCheck() {
     const { status } = await Location.requestForegroundPermissionsAsync();
     if (status !== 'granted') {
-      setGpsState('permission-denied');
+      setLocationState('permission-denied');
       return;
     }
     await checkLocation();
   }
 
-  // TODO: REMOVE BEFORE PRODUCTION — write isAtResort to Firestore when simulation toggles
-  // so the security rules (which check isAtResort server-side) allow flare creation in dev.
-  useEffect(() => {
-    if (!authState?.uid) return;
-    updateDoc(doc(db, 'users', authState.uid), {
-      isAtResort: simulateAtResort,
-      lastSeenAt: serverTimestamp(),
-    }).catch((err) => { if (__DEV__) console.warn('simulateAtResort Firestore write failed:', err); });
-  }, [simulateAtResort, authState?.uid]);
-
   useEffect(() => {
     if (!authState) {
       // Not signed in — no location needed, treat as off-mountain
-      setGpsState('off-mountain');
+      setLocationState('off-mountain');
       return;
     }
 
-    setGpsState('checking');
+    setLocationState('checking');
     requestAndCheck();
     intervalRef.current = setInterval(checkLocation, CHECK_INTERVAL_MS);
 
@@ -118,7 +88,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   }, [authState?.uid]);
 
   return (
-    <LocationContext.Provider value={{ locationState, simulateAtResort, setSimulateAtResort }}>
+    <LocationContext.Provider value={{ locationState, currentResortId }}>
       {children}
     </LocationContext.Provider>
   );

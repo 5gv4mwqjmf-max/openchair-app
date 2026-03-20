@@ -1,0 +1,21 @@
+{
+  "rules": {
+    "liveLocations": {
+      "$chatId": {
+        "sharingStatus": {
+          "$uid": {
+            // Each user can only write their own sharing status
+            ".write": "auth != null && auth.uid === $uid",
+            ".read": "auth != null"
+          }
+        },
+        "$userId": {
+          // Users can only write their own position node
+          ".write": "auth != null && auth.uid === $userId",
+          // Any authenticated user can read (chatId is a Firestore UUID — effectively a secret)
+          ".read": "auth != null"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "users",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "isAtResort",  "order": "ASCENDING"  },
+        { "fieldPath": "resortId",    "order": "ASCENDING"  },
+        { "fieldPath": "lookingFor",  "order": "ASCENDING"  },
+        { "fieldPath": "lastSeenAt",  "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "users",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "resortId",            "order":       "ASCENDING" },
+        { "fieldPath": "plannedDateStrings",  "arrayConfig": "CONTAINS"  }
+      ]
+    },
+    {
+      "collectionGroup": "flares",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "fromUserId", "order": "ASCENDING" },
+        { "fieldPath": "toUserId",   "order": "ASCENDING" },
+        { "fieldPath": "status",     "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "chats",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "participants", "arrayConfig": "CONTAINS"  },
+        { "fieldPath": "lastActivity", "order":       "DESCENDING"}
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

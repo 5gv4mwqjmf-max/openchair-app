@@ -1,0 +1,39 @@
+# Dependencies
+node_modules/
+functions/node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+
+# Native builds
+ios/
+android/
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+google-services.json
+GoogleService-Info.plist
+serviceAccountKey.json
+functions/.env
+functions/lib/
+
+# macOS
+.DS_Store
+*.DS_Store
+
+# Logs
+firebase-debug.log
+*.log
+
+# VS Code
+.vscode/
+
+# TypeScript cache
+*.tsbuildinfo
+
+# Claude Code
+.claude/

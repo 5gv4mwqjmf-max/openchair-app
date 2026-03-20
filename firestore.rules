@@ -1,0 +1,100 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Users ──────────────────────────────────────────────────────────────────
+    // Any authenticated user can read profiles (needed for The Grid).
+    // Only the owner can write their own document.
+    match /users/{userId} {
+      allow read:  if request.auth != null;
+      allow write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // ── Flares ─────────────────────────────────────────────────────────────────
+    // Only the sender or recipient can read a flare.
+    // CREATE is allowed when:
+    //   a) The sender is currently at the resort (isAtResort == true), OR
+    //   b) The flare was sent from the Upcoming board (source == 'upcoming')
+    //      — allows off-mountain users to plan ahead.
+    // Updates are handled exclusively by Cloud Functions — never by the client.
+    match /flares/{flareId} {
+      allow read: if request.auth != null &&
+        (resource.data.fromUserId == request.auth.uid ||
+         resource.data.toUserId   == request.auth.uid);
+
+      allow create: if request.auth != null &&
+        request.resource.data.fromUserId == request.auth.uid &&
+        (
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAtResort == true ||
+          request.resource.data.source == 'upcoming'
+        );
+
+      // Cloud Functions own all flare status updates
+      allow update, delete: if false;
+    }
+
+    // ── Blocks ─────────────────────────────────────────────────────────────────
+    // A user can create, read, and delete their own block entries.
+    // Neither party can see the other's block list in full — only existence checks.
+    // Blocked users are filtered client-side in The Grid.
+    match /blocks/{blockId} {
+      allow read: if request.auth != null &&
+        (resource.data.blockerUserId == request.auth.uid ||
+         resource.data.blockedUserId == request.auth.uid);
+
+      allow create: if request.auth != null &&
+        request.resource.data.blockerUserId == request.auth.uid &&
+        request.resource.data.blockedUserId is string &&
+        request.resource.data.blockedUserId != request.auth.uid;
+
+      allow delete: if request.auth != null &&
+        resource.data.blockerUserId == request.auth.uid;
+
+      allow update: if false;
+    }
+
+    // ── Reports ────────────────────────────────────────────────────────────────
+    // Users can create reports and read their own. Only Cloud Functions review/update them.
+    match /reports/{reportId} {
+      allow create: if request.auth != null &&
+        request.resource.data.reporterUserId == request.auth.uid &&
+        request.resource.data.reportedUserId is string &&
+        request.resource.data.reportedUserId != request.auth.uid &&
+        request.resource.data.reason is string;
+
+      allow read: if request.auth != null &&
+        resource.data.reporterUserId == request.auth.uid;
+
+      allow update, delete: if false;
+    }
+
+    // ── Chats ──────────────────────────────────────────────────────────────────
+    // Only participants can read a chat document.
+    // Chat creation and updates are handled exclusively by Cloud Functions.
+    // Chats persist forever — there is no deletion or expiry.
+    match /chats/{chatId} {
+      allow read: if request.auth != null &&
+        request.auth.uid in resource.data.participants;
+
+      // Cloud Functions create and update chats
+      allow write: if false;
+
+      // ── Messages ─────────────────────────────────────────────────────────────
+      // Only participants can read or create messages.
+      // Senders must be at the resort to send. Messages can never be edited or deleted by clients.
+      match /messages/{messageId} {
+        allow read: if request.auth != null &&
+          request.auth.uid in
+            get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
+
+        allow create: if request.auth != null &&
+          request.auth.uid in
+            get(/databases/$(database)/documents/chats/$(chatId)).data.participants &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAtResort == true &&
+          request.resource.data.senderId == request.auth.uid;
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}

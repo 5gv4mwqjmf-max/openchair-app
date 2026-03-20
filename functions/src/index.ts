@@ -276,7 +276,7 @@ export const expireStaleFlares = onSchedule(
       const senderAtResort    = isAtResortMap.get(data.fromUserId as string) ?? false;
       const recipientAtResort = isAtResortMap.get(data.toUserId   as string) ?? false;
       const olderThan24h  =
-        (data.createdAt as admin.firestore.Timestamp | undefined)?.toMillis() ?? 0 < cutoffMs;
+        ((data.createdAt as admin.firestore.Timestamp | undefined)?.toMillis() ?? 0) < cutoffMs;
 
       return !senderAtResort || !recipientAtResort || olderThan24h;
     });

@@ -4,10 +4,36 @@ service cloud.firestore {
 
     // ── Users ──────────────────────────────────────────────────────────────────
     // Any authenticated user can read profiles (needed for The Grid).
-    // Only the owner can write their own document.
+    // Owner can write their own document, but cannot touch server-managed fields:
+    //   flaresRemaining — reset by Cloud Function daily
+    //   seasonStats     — written exclusively by updateSeasonStats Cloud Function
     match /users/{userId} {
-      allow read:  if request.auth != null;
-      allow write: if request.auth != null && request.auth.uid == userId;
+      allow read: if request.auth != null;
+
+      allow create: if request.auth != null && request.auth.uid == userId;
+
+      allow update: if request.auth != null
+                    && request.auth.uid == userId
+                    && !request.resource.data.diff(resource.data)
+                         .affectedKeys()
+                         .hasAny(['flaresRemaining', 'seasonStats']);
+    }
+
+    // ── Ski Sessions ───────────────────────────────────────────────────────────
+    // Users create and update their own sessions from the client (SkiStatsContext).
+    // Cloud Functions update sessions via admin SDK (bypasses rules).
+    // No user can read or modify another user's sessions.
+    match /skiSessions/{sessionId} {
+      allow read:   if request.auth != null
+                    && resource.data.userId == request.auth.uid;
+
+      allow create: if request.auth != null
+                    && request.resource.data.userId == request.auth.uid;
+
+      allow update: if request.auth != null
+                    && resource.data.userId == request.auth.uid;
+
+      allow delete: if false;
     }
 
     // ── Flares ─────────────────────────────────────────────────────────────────
@@ -35,7 +61,6 @@ service cloud.firestore {
 
     // ── Blocks ─────────────────────────────────────────────────────────────────
     // A user can create, read, and delete their own block entries.
-    // Neither party can see the other's block list in full — only existence checks.
     // Blocked users are filtered client-side in The Grid.
     match /blocks/{blockId} {
       allow read: if request.auth != null &&
@@ -71,7 +96,6 @@ service cloud.firestore {
     // ── Chats ──────────────────────────────────────────────────────────────────
     // Only participants can read a chat document.
     // Chat creation and updates are handled exclusively by Cloud Functions.
-    // Chats persist forever — there is no deletion or expiry.
     match /chats/{chatId} {
       allow read: if request.auth != null &&
         request.auth.uid in resource.data.participants;

@@ -17,7 +17,7 @@ import { onDocumentCreated, onDocumentUpdated } from "firebase-functions/v2/fire
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { logger } from "firebase-functions/v2";
 
-admin.initializeApp();
+admin.initializeApp({ projectId: "openchair-aa352" });
 
 const db = admin.firestore();
 

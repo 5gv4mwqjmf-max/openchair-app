@@ -181,7 +181,7 @@ export default function CreateProfileScreen() {
   async function uploadPhoto(localUri: string, userId: string, idx: number): Promise<string> {
     const response = await fetch(localUri);
     const blob = await response.blob();
-    const storageRef = ref(storage, `photos/${userId}/${Date.now()}_${idx}.jpg`);
+    const storageRef = ref(storage, `users/${userId}/${Date.now()}_${idx}.jpg`);
     await uploadBytes(storageRef, blob);
     return getDownloadURL(storageRef);
   }

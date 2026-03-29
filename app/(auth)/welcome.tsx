@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { View, Text, StyleSheet, ActivityIndicator, Alert, TouchableOpacity, Linking } from 'react-native';
+import { View, Text, StyleSheet, ActivityIndicator, Alert, Linking } from 'react-native';
 import * as AppleAuthentication from 'expo-apple-authentication';
-import { OAuthProvider, signInWithCredential, signInAnonymously } from 'firebase/auth';
+import { OAuthProvider, signInWithCredential } from 'firebase/auth';
 import { auth } from '@/src/config/firebase';
 
 export default function WelcomeScreen() {
@@ -33,18 +33,7 @@ export default function WelcomeScreen() {
     }
   }
 
-  async function handleDevSignIn() {
-    setLoading(true);
-    try {
-      await signInAnonymously(auth);
-    } catch {
-      Alert.alert('Sign in failed', 'Could not sign in anonymously.');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  return (
+return (
     <View style={styles.container}>
       <View style={styles.hero}>
         <Text style={styles.logo}>🚡</Text>
@@ -66,11 +55,6 @@ export default function WelcomeScreen() {
               style={styles.appleButton}
               onPress={handleAppleSignIn}
             />
-            {__DEV__ && (
-              <TouchableOpacity style={styles.devButton} onPress={handleDevSignIn}>
-                <Text style={styles.devButtonText}>Dev: Sign in anonymously</Text>
-              </TouchableOpacity>
-            )}
           </>
         )}
 
@@ -132,21 +116,7 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 52,
   },
-  devButton: {
-    width: '100%',
-    height: 48,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: '#DDE1E4',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  devButtonText: {
-    fontSize: 14,
-    color: '#636E72',
-    fontWeight: '500',
-  },
-  disclaimer: {
+disclaimer: {
     fontSize: 12,
     color: '#B2BEC3',
     textAlign: 'center',

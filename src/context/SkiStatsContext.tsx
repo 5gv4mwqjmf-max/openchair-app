@@ -106,7 +106,7 @@ export function SkiStatsProvider({ children }: { children: ReactNode }) {
 
   const sessionIdRef         = useRef<string | null>(null);
   const sessionStartRef      = useRef<number>(0);
-  const processedCountRef    = useRef(0);
+  const lastProcessedTsRef   = useRef(0);
   const recentPointsRef      = useRef<GPSPoint[]>([]);
   const currentStateRef      = useRef<ActivityState>('UNKNOWN');
   const stationaryStartRef   = useRef<number | null>(null);
@@ -290,14 +290,20 @@ export function SkiStatsProvider({ children }: { children: ReactNode }) {
       if (!raw) return;
 
       const allPoints: LocationObject[] = JSON.parse(raw);
-      const newPoints = allPoints.slice(processedCountRef.current);
+
+      // The buffer is a ring (MAX_BUFFER points, oldest dropped first), so it
+      // must be consumed with a timestamp cursor. Index-based bookkeeping
+      // silently stops returning new points once the ring is full.
+      const cursor = lastProcessedTsRef.current;
+      const newPoints = allPoints.filter((p) => (p.timestamp ?? 0) > cursor);
       if (newPoints.length === 0) return;
 
       for (const loc of newPoints) {
         processPoint(loc);
       }
 
-      processedCountRef.current = allPoints.length;
+      lastProcessedTsRef.current =
+        newPoints[newPoints.length - 1].timestamp ?? cursor;
     } catch (e) {
       if (__DEV__) console.warn('[SkiStats] Poll error:', e);
     }
@@ -357,7 +363,7 @@ export function SkiStatsProvider({ children }: { children: ReactNode }) {
     // If denied, the foreground task still runs while the app is open.
 
     await AsyncStorage.removeItem(GPS_BUFFER_KEY);
-    processedCountRef.current   = 0;
+    lastProcessedTsRef.current  = 0;
     recentPointsRef.current     = [];
     currentRunPointsRef.current = [];
     currentStateRef.current     = 'UNKNOWN';

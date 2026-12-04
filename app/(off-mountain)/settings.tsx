@@ -1,13 +1,10 @@
 import { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Alert, ActivityIndicator, ScrollView, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { signOut, deleteUser } from 'firebase/auth';
-import { auth, db, storage } from '@/src/config/firebase';
-import {
-  doc, deleteDoc, collection, query, where, getDocs, writeBatch,
-} from 'firebase/firestore';
-import { ref, deleteObject } from 'firebase/storage';
+import { signOut } from 'firebase/auth';
+import { auth } from '@/src/config/firebase';
 import { useProfile } from '@/src/context/ProfileContext';
+import { deleteAccount, describeDeleteError } from '@/src/utils/deleteAccount';
 
 export default function SettingsScreen() {
   const { userProfile } = useProfile();
@@ -44,52 +41,19 @@ export default function SettingsScreen() {
   }
 
   async function executeDeleteAccount() {
-    const user = auth.currentUser;
-    if (!user) return;
-    const uid = user.uid;
+    if (!auth.currentUser) return;
     setDeleting(true);
 
     try {
-      // 1. Delete profile photos from Storage
-      const photos: string[] = userProfile?.photos ?? [];
-      await Promise.allSettled(
-        photos.map((url) => {
-          try {
-            const path = decodeURIComponent(url.split('/o/')[1]?.split('?')[0] ?? '');
-            if (!path) return Promise.resolve();
-            return deleteObject(ref(storage, path));
-          } catch {
-            return Promise.resolve();
-          }
-        }),
-      );
-
-      // 2. Delete blocks created by this user
-      const blocksSnap = await getDocs(
-        query(collection(db, 'blocks'), where('blockerUserId', '==', uid)),
-      );
-      const batch = writeBatch(db);
-      blocksSnap.docs.forEach((d) => batch.delete(d.ref));
-
-      // 3. Delete user Firestore document
-      batch.delete(doc(db, 'users', uid));
-      await batch.commit();
-
-      // 4. Delete Firebase Auth account (must be last — loses access after this)
-      await deleteUser(user);
-      // RootRedirect will navigate to WelcomeScreen on auth state change
+      // Server-side purge: profile, photos, sessions, flares, chats, blocks,
+      // reports, then the Auth account. Clients are denied all of these writes
+      // by firestore.rules, so this cannot be done locally.
+      await deleteAccount();
+      // Auth state change makes RootRedirect return to the welcome screen.
     } catch (e: unknown) {
       setDeleting(false);
-      const msg = e instanceof Error ? e.message : 'Unknown error';
-      // Firebase requires recent auth for account deletion
-      if (msg.includes('requires-recent-login')) {
-        Alert.alert(
-          'Re-authentication Required',
-          'For security, please sign out and sign back in before deleting your account.',
-        );
-      } else {
-        Alert.alert('Error', 'Could not delete account. Please try again.');
-      }
+      if (__DEV__) console.warn('[Settings] account deletion failed:', e);
+      Alert.alert('Error', describeDeleteError(e));
     }
   }
 

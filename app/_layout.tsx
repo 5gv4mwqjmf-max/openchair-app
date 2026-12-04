@@ -27,11 +27,14 @@ function RootRedirect() {
     const inAuth = segments[0] === '(auth)';
     const inOffMountain = segments[0] === '(off-mountain)';
     const inOnMountain = segments[0] === '(on-mountain)';
+    // Typed routes narrow `segments` to a single-element tuple; the runtime
+    // value is a string[] (group, screen).
+    const screenSegment = (segments as string[])[1];
 
     if (!authState) {
       if (!inAuth) router.replace('/(auth)/welcome');
     } else if (!userProfile) {
-      if (!(inAuth && segments[1] === 'create-profile')) {
+      if (!(inAuth && screenSegment === 'create-profile')) {
         router.replace('/(auth)/create-profile');
       }
     } else if (locationState === 'checking') {

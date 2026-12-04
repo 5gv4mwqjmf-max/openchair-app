@@ -3,10 +3,12 @@
  *
  * Functions:
  *   onFlareMatch          — Firestore trigger: detects mutual flares, creates chat
+ *   onMessageCreated      — Firestore trigger: bumps chat lastActivity
  *   updateSeasonStats     — Firestore trigger: recalculates season stats when a session ends
  *   expireStaleFlares     — Scheduled every 30 min: expires flares where either party left
  *   resetDailyFlares      — Scheduled midnight PST: resets flaresRemaining to 10
  *   cleanupPastPlannedDates — Scheduled 2 AM PST: removes past dates from plannedDates arrays
+ *   deleteAccountData     — Callable: deletes a user's profile, photos, sessions, chats
  *
  * Deploy: firebase deploy --only functions
  * Logs:   firebase functions:log
@@ -15,9 +17,14 @@
 import * as admin from "firebase-admin";
 import { onDocumentCreated, onDocumentUpdated } from "firebase-functions/v2/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
+import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { logger } from "firebase-functions/v2";
 
-admin.initializeApp({ projectId: "openchair-aa352" });
+admin.initializeApp({
+  projectId: "openchair-aa352",
+  databaseURL: "https://openchair-aa352-default-rtdb.firebaseio.com",
+  storageBucket: "openchair-aa352.firebasestorage.app",
+});
 
 const db = admin.firestore();
 
@@ -144,7 +151,31 @@ export const onFlareMatch = onDocumentCreated(
   },
 );
 
-// ─── 2. updateSeasonStats ─────────────────────────────────────────────────────
+// ─── 2. onMessageCreated ──────────────────────────────────────────────────────
+//
+// Fires whenever a message is written into a chat.
+// Bumps the chat's lastActivity so the Inbox can order by recency without the
+// client writing to the chat document (clients may only read chats).
+
+export const onMessageCreated = onDocumentCreated(
+  "chats/{chatId}/messages/{messageId}",
+  async (event) => {
+    if (!event.data) return;
+
+    const chatId = event.params.chatId;
+
+    try {
+      await db.collection("chats").doc(chatId).update({
+        lastActivity: admin.firestore.FieldValue.serverTimestamp(),
+      });
+    } catch (err) {
+      // Missing chat doc (deleted mid-flight) is expected — log the rest.
+      logger.error(`onMessageCreated: failed to bump lastActivity for ${chatId}`, err);
+    }
+  },
+);
+
+// ─── 3. updateSeasonStats ─────────────────────────────────────────────────────
 //
 // Fires whenever a skiSession document is updated.
 // If endTime was just written (session just completed), recalculates season
@@ -401,3 +432,120 @@ export const cleanupPastPlannedDates = onSchedule(
     );
   },
 );
+
+// ─── 7. deleteAccountData ─────────────────────────────────────────────────────
+//
+// Callable, invoked by the client right before it deletes the Firebase Auth
+// user. Runs with Admin SDK so it can remove data the client is not allowed to
+// touch (chats, messages, flares) — the Firestore rules deny all of those.
+//
+// Removes, for the calling uid:
+//   users/{uid}, skiSessions (+ runs), flares (both directions),
+//   chats (both participants) + messages, blocks (both directions),
+//   reports (filed by and against), RTDB liveLocations subtrees,
+//   Storage objects under users/{uid}/
+//
+// Idempotent: re-running after a partial failure finishes the remainder.
+
+const DELETE_CHUNK_SIZE = 400;
+
+async function deleteRefs(refs: admin.firestore.DocumentReference[]): Promise<number> {
+  let deleted = 0;
+  for (let i = 0; i < refs.length; i += DELETE_CHUNK_SIZE) {
+    const batch = db.batch();
+    refs.slice(i, i + DELETE_CHUNK_SIZE).forEach((ref) => batch.delete(ref));
+    await batch.commit();
+    deleted += Math.min(DELETE_CHUNK_SIZE, refs.length - i);
+  }
+  return deleted;
+}
+
+export const deleteAccountData = onCall(async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) {
+    throw new HttpsError("unauthenticated", "You must be signed in to delete your account.");
+  }
+  if ((request.data as { confirm?: string } | undefined)?.confirm !== "DELETE") {
+    throw new HttpsError("invalid-argument", "Pass { confirm: 'DELETE' } to confirm.");
+  }
+
+  const counts = {
+    sessions: 0, runs: 0, flares: 0, chats: 0, messages: 0,
+    blocks: 0, reports: 0, photosPrefix: `users/${uid}/`,
+  };
+
+  try {
+    // ── Ski sessions (+ their runs subcollection) ───────────────────────────
+    const sessions = await db.collection("skiSessions").where("userId", "==", uid).get();
+    for (const session of sessions.docs) {
+      const runs = await session.ref.collection("runs").get();
+      counts.runs += await deleteRefs(runs.docs.map((d) => d.ref));
+      await session.ref.delete();
+      counts.sessions++;
+    }
+
+    // ── Flares, both directions ─────────────────────────────────────────────
+    const [sentFlares, receivedFlares] = await Promise.all([
+      db.collection("flares").where("fromUserId", "==", uid).get(),
+      db.collection("flares").where("toUserId", "==", uid).get(),
+    ]);
+    counts.flares = await deleteRefs(
+      [...sentFlares.docs, ...receivedFlares.docs].map((d) => d.ref),
+    );
+
+    // ── Chats (delete messages first) + their live-location subtrees ────────
+    const chats = await db.collection("chats").where("participants", "array-contains", uid).get();
+    const liveLocations = admin.database().ref("liveLocations");
+    for (const chat of chats.docs) {
+      const messages = await chat.ref.collection("messages").get();
+      counts.messages += await deleteRefs(messages.docs.map((d) => d.ref));
+      await chat.ref.delete();
+      counts.chats++;
+      await liveLocations.child(chat.id).remove().catch((err) => {
+        logger.warn(`deleteAccountData: RTDB cleanup failed for chat ${chat.id}`, err);
+      });
+    }
+
+    // ── Blocks and reports, both directions ─────────────────────────────────
+    const blockQueries = await Promise.all([
+      db.collection("blocks").where("blockerUserId", "==", uid).get(),
+      db.collection("blocks").where("blockedUserId", "==", uid).get(),
+    ]);
+    counts.blocks = await deleteRefs(
+      blockQueries.flatMap((snap) => snap.docs.map((d) => d.ref)),
+    );
+
+    const reportQueries = await Promise.all([
+      db.collection("reports").where("reporterUserId", "==", uid).get(),
+      db.collection("reports").where("reportedUserId", "==", uid).get(),
+    ]);
+    counts.reports = await deleteRefs(
+      reportQueries.flatMap((snap) => snap.docs.map((d) => d.ref)),
+    );
+
+    // ── Profile photos then the profile document itself ─────────────────────
+    try {
+      await admin.storage().bucket().deleteFiles({ prefix: counts.photosPrefix });
+    } catch (err) {
+      logger.warn(`deleteAccountData: storage cleanup failed for ${uid}`, err);
+    }
+
+    await db.collection("users").doc(uid).delete();
+
+    // Delete the Auth account last, with Admin privileges. Doing it here (rather
+    // than with the client SDK) avoids Firebase's requires-recent-login dead end,
+    // which previously stranded users with data deleted but an account intact.
+    try {
+      await admin.auth().deleteUser(uid);
+    } catch (err) {
+      if ((err as { code?: string })?.code !== "auth/user-not-found") throw err;
+    }
+
+    logger.info(`deleteAccountData: deleted account ${uid}`, counts);
+    return { ok: true, uid, deleted: counts };
+  } catch (err) {
+    logger.error(`deleteAccountData: failed for ${uid}`, err);
+    throw new HttpsError("internal", "Account data deletion failed. Please retry.");
+  }
+});
+

@@ -4,9 +4,12 @@ service cloud.firestore {
 
     // ── Users ──────────────────────────────────────────────────────────────────
     // Any authenticated user can read profiles (needed for The Grid).
-    // Owner can write their own document, but cannot touch server-managed fields:
-    //   flaresRemaining — reset by Cloud Function daily
-    //   seasonStats     — written exclusively by updateSeasonStats Cloud Function
+    // Owner can write their own document, but only in three narrow shapes:
+    //   a) ordinary profile fields — never flaresRemaining or seasonStats
+    //   b) a flare spend — flaresRemaining may only go DOWN by exactly one
+    //   c) the showOnProfile visibility toggle — nothing else inside seasonStats
+    // Account deletion is NOT a client operation: deleteAccountData (Cloud
+    // Function) removes the profile, sessions, flares, chats and photos.
     match /users/{userId} {
       allow read: if request.auth != null;
 
@@ -14,9 +17,37 @@ service cloud.firestore {
 
       allow update: if request.auth != null
                     && request.auth.uid == userId
-                    && !request.resource.data.diff(resource.data)
+                    && (
+                      // a) normal profile edit — server-managed fields untouched
+                      !request.resource.data.diff(resource.data)
                          .affectedKeys()
-                         .hasAny(['flaresRemaining', 'seasonStats']);
+                         .hasAny(['flaresRemaining', 'seasonStats'])
+                      ||
+                      // b) spend one flare; never a grant, never a multi-decrement
+                      (
+                        request.resource.data.diff(resource.data)
+                          .affectedKeys()
+                          .hasOnly(['flaresRemaining'])
+                        && request.resource.data.flaresRemaining
+                           == resource.data.flaresRemaining - 1
+                        && request.resource.data.flaresRemaining >= 0
+                      )
+                      ||
+                      // c) season stats are server-owned except the visibility flag
+                      (
+                        request.resource.data.diff(resource.data)
+                          .affectedKeys()
+                          .hasOnly(['seasonStats'])
+                        && resource.data.seasonStats is map
+                        && request.resource.data.seasonStats is map
+                        && request.resource.data.seasonStats.diff(resource.data.seasonStats)
+                             .affectedKeys()
+                             .hasOnly(['showOnProfile'])
+                      )
+                    );
+
+      // Deliberately no client delete — see deleteAccountData.
+      allow delete: if false;
     }
 
     // ── Ski Sessions ───────────────────────────────────────────────────────────
@@ -34,6 +65,24 @@ service cloud.firestore {
                     && resource.data.userId == request.auth.uid;
 
       allow delete: if false;
+
+      // Per-run detail — written by the client in 5-minute batches
+      // (SkiStatsContext.syncToFirestore). Server-side summary lives on the
+      // parent session document, so runs are create-only for their owner.
+      match /runs/{runId} {
+        allow read: if request.auth != null
+                    && get(/databases/$(database)/documents/skiSessions/$(sessionId))
+                         .data.userId == request.auth.uid;
+
+        allow create: if request.auth != null
+                      && get(/databases/$(database)/documents/skiSessions/$(sessionId))
+                           .data.userId == request.auth.uid
+                      && request.resource.data.topSpeed is number
+                      && request.resource.data.verticalFeet is number
+                      && request.resource.data.estimatedDifficulty in ['green', 'blue', 'black'];
+
+        allow update, delete: if false;
+      }
     }
 
     // ── Flares ─────────────────────────────────────────────────────────────────
@@ -50,9 +99,10 @@ service cloud.firestore {
 
       allow create: if request.auth != null &&
         request.resource.data.fromUserId == request.auth.uid &&
+        request.resource.data.status == 'pending' &&
         (
           get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAtResort == true ||
-          request.resource.data.source == 'upcoming'
+          request.resource.data.get('source', '') == 'upcoming'
         );
 
       // Cloud Functions own all flare status updates
@@ -95,13 +145,20 @@ service cloud.firestore {
 
     // ── Chats ──────────────────────────────────────────────────────────────────
     // Only participants can read a chat document.
-    // Chat creation and updates are handled exclusively by Cloud Functions.
+    // Chat creation is handled exclusively by onFlareMatch; the only client
+    // write permitted is touching lastActivity (kept for older clients — new
+    // messages bump it server-side via onMessageCreated).
     match /chats/{chatId} {
       allow read: if request.auth != null &&
         request.auth.uid in resource.data.participants;
 
-      // Cloud Functions create and update chats
-      allow write: if false;
+      allow update: if request.auth != null
+                    && request.auth.uid in resource.data.participants
+                    && request.resource.data.diff(resource.data)
+                         .affectedKeys()
+                         .hasOnly(['lastActivity']);
+
+      allow create, delete: if false;
 
       // ── Messages ─────────────────────────────────────────────────────────────
       // Only participants can read or create messages.

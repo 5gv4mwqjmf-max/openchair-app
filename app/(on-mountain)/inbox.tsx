@@ -30,7 +30,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import {
   collection, query, where, orderBy, limit,
-  onSnapshot, addDoc, updateDoc, doc, serverTimestamp, Timestamp,
+  onSnapshot, addDoc, serverTimestamp, Timestamp,
 } from 'firebase/firestore';
 import { db } from '@/src/config/firebase';
 import { useAuth } from '@/src/context/AuthContext';
@@ -51,7 +51,6 @@ interface ChatDoc {
   matchedFlareText: string;
   resortId:         string;
   createdAt:        Timestamp | null;
-  isActive:         boolean;
   lastActivity:     Timestamp | null;
 }
 
@@ -154,12 +153,13 @@ function ChatModal({ chat, currentUid, onClose }: ChatModalProps) {
     setText('');
     setSending(true);
     try {
+      // lastActivity is bumped server-side by the onMessageCreated function —
+      // clients cannot write chat documents (see firestore.rules).
       await addDoc(collection(db, 'chats', chat.id, 'messages'), {
         senderId:  currentUid,
         text:      trimmed,
         createdAt: serverTimestamp(),
       });
-      await updateDoc(doc(db, 'chats', chat.id), { lastActivity: serverTimestamp() });
     } catch (err) {
       if (__DEV__) console.error('Send message error:', err);
       setText(trimmed);
@@ -609,20 +609,19 @@ export default function InboxScreen() {
   useEffect(() => {
     if (!authState?.uid) return;
 
+    // Chats persist (no isActive field) — newest activity first.
+    // Index: chats.participants (array) + chats.lastActivity (desc).
     const q = query(
       collection(db, 'chats'),
       where('participants', 'array-contains', authState.uid),
-      where('isActive', '==', true),
+      orderBy('lastActivity', 'desc'),
+      limit(50),
     );
 
     const unsub = onSnapshot(
       q,
       (snap) => {
-        const fetched = snap.docs.map((d) => ({ id: d.id, ...d.data() } as ChatDoc));
-        fetched.sort(
-          (a, b) => (b.lastActivity?.toMillis() ?? 0) - (a.lastActivity?.toMillis() ?? 0),
-        );
-        setChats(fetched);
+        setChats(snap.docs.map((d) => ({ id: d.id, ...d.data() } as ChatDoc)));
         setLoading(false);
       },
       (err) => {

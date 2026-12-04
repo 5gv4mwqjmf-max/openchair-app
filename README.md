@@ -1,6 +1,22 @@
-# Welcome to your Expo app 👋
+# OpenChair
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Ski/snowboard social app — Expo (SDK 54) + Firebase (Firestore, Realtime DB, Storage, Cloud Functions).
+
+## Backend contract
+
+`firestore.rules` is the authority for what the client may write; the client must be written to match it, not the other way round.
+
+Rules of the road:
+
+- **Server-owned fields** — `users.flaresRemaining` (single decrement per flare spend, nothing else), `users.seasonStats` (only `showOnProfile` is client-writable), `flares.status`, `chats.*` (only `lastActivity`). Cloud Functions use the Admin SDK and bypass the rules.
+- **Writes split across documents must satisfy every rule in one batch** — `FlarePickerModal` sends a flare and spends a quota point in the same batch, so both the flare-create rule and the user-update rule must allow it.
+- **Account deletion is a callable**, not a client delete: `deleteAccountData` purges profile, photos, sessions, flares, chats, blocks and reports, then deletes the Auth user.
+
+Run the rules tests before touching `firestore.rules`, `functions/src/index.ts`, or any screen that writes to Firestore:
+
+```bash
+npm run test:rules        # boots the Firestore emulator; needs a JRE on PATH
+```
 
 ## Get started
 

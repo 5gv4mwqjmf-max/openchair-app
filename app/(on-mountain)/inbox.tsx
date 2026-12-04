@@ -34,6 +34,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '@/src/config/firebase';
 import { useAuth } from '@/src/context/AuthContext';
+import { useProfile } from '@/src/context/ProfileContext';
 import { useLiveLocation } from '@/src/hooks/useLiveLocation';
 import LiveMapModal from '@/src/components/LiveMapModal';
 
@@ -81,6 +82,9 @@ interface ChatModalProps {
 }
 
 function ChatModal({ chat, currentUid, onClose }: ChatModalProps) {
+  const { userProfile } = useProfile();
+  // Rules only allow message creation while the sender is at a resort.
+  const canSend = userProfile?.isAtResort === true;
   const [messages, setMessages] = useState<MessageDoc[]>([]);
   const [text,     setText]     = useState('');
   const [sending,  setSending]  = useState(false);
@@ -302,21 +306,27 @@ function ChatModal({ chat, currentUid, onClose }: ChatModalProps) {
             />
 
             {/* Input bar */}
+            {!canSend && (
+              <Text style={chatStyles.offMountainNote}>
+                You can read this chat anywhere. To send messages, be at the mountain.
+              </Text>
+            )}
             <View style={chatStyles.inputBar}>
               <TextInput
-                style={chatStyles.textInput}
+                style={[chatStyles.textInput, !canSend && chatStyles.textInputDisabled]}
                 value={text}
                 onChangeText={setText}
-                placeholder="Say something…"
+                placeholder={canSend ? 'Say something…' : 'Messaging opens on the mountain'}
                 placeholderTextColor="#B2BEC3"
                 multiline
                 maxLength={500}
                 returnKeyType="default"
+                editable={canSend}
               />
               <TouchableOpacity
-                style={[chatStyles.sendBtn, (!text.trim() || sending) && chatStyles.sendBtnDisabled]}
+                style={[chatStyles.sendBtn, (!canSend || !text.trim() || sending) && chatStyles.sendBtnDisabled]}
                 onPress={handleSend}
-                disabled={!text.trim() || sending}
+                disabled={!canSend || !text.trim() || sending}
                 activeOpacity={0.8}
               >
                 {sending
@@ -344,6 +354,16 @@ function ChatModal({ chat, currentUid, onClose }: ChatModalProps) {
 }
 
 const chatStyles = StyleSheet.create({
+  offMountainNote: {
+    fontSize: 12,
+    color: '#636E72',
+    textAlign: 'center',
+    paddingHorizontal: 16,
+    paddingBottom: 6,
+  },
+  textInputDisabled: {
+    opacity: 0.6,
+  },
   container: {
     flex: 1,
     backgroundColor: '#F8F9FA',

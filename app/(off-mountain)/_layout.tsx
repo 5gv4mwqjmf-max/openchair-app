@@ -29,6 +29,10 @@ export default function OffMountainLayout() {
         options={{ title: 'Upcoming', tabBarIcon: tabIcon('calendar-outline') }}
       />
       <Tabs.Screen
+        name="inbox"
+        options={{ title: 'Inbox', tabBarIcon: tabIcon('chatbubble-outline') }}
+      />
+      <Tabs.Screen
         name="my-profile"
         options={{ title: 'My Profile', tabBarIcon: tabIcon('person-outline') }}
       />

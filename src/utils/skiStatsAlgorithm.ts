@@ -338,6 +338,45 @@ export function matchNearestLodge(
 // ─── Run Stats Computation ────────────────────────────────────────────────────
 
 /** Build a RunSegment from accumulated points. Optionally matches a named trail. */
+/**
+ * Altitude series for a run: barometric altitude when the device provides it
+ * (far less noisy than GPS), otherwise GPS altitude. Smoothed with a 3-point
+ * moving average to take the edge off single-sample spikes.
+ */
+export function smoothedAltitudes(points: GPSPoint[]): number[] {
+  const raw = points.map((p) => p.baroAltitude ?? p.altitude ?? 0);
+  return raw.map((_, i) => {
+    const window = raw.slice(Math.max(0, i - 1), Math.min(raw.length, i + 2));
+    return window.reduce((a, b) => a + b, 0) / window.length;
+  });
+}
+
+/** Minimum swing treated as real vertical change (metres). */
+export const DESCENT_DEADBAND_METERS = 3;
+
+/** Below this ground speed (m/s) a sample cannot represent skiing descent. */
+export const MIN_DESCENT_SPEED_MPS = 1.5;
+
+/**
+ * Metres of descent from an altitude series: only swings of at least
+ * DESCENT_DEADBAND_METERS count, so stationary GPS jitter contributes nothing.
+ */
+export function descentMetersWithDeadband(altitudes: number[]): number {
+  if (altitudes.length < 2) return 0;
+  let peak = altitudes[0];
+  let total = 0;
+  for (let i = 1; i < altitudes.length; i++) {
+    const alt = altitudes[i];
+    if (alt > peak) {
+      peak = alt;
+    } else if (peak - alt >= DESCENT_DEADBAND_METERS) {
+      total += peak - alt;
+      peak = alt;
+    }
+  }
+  return total;
+}
+
 export function computeRunSegment(
   points: GPSPoint[],
   trailRuns?: TrailRun[],
@@ -347,15 +386,21 @@ export function computeRunSegment(
   const first = points[0];
   const last = points[points.length - 1];
 
-  // Vertical: sum of all descending deltas
-  let totalDescentMeters = 0;
+  // Vertical: peak-to-trough on a smoothed altitude series with a 3 m deadband.
+  // Summing every negative delta counted GPS altitude noise (±10 m) as descent
+  // and inflated vertical feet by hundreds on a single run.
+  // Only samples taken while actually moving contribute vertical. Standing
+  // still, GPS altitude random-walks by ±10 m and would otherwise register as
+  // descent even with a deadband.
+  const movingSamples = points.filter((p) => p.speed >= MIN_DESCENT_SPEED_MPS);
+  const totalDescentMeters =
+    movingSamples.length >= 2
+      ? descentMetersWithDeadband(smoothedAltitudes(movingSamples))
+      : 0;
   let maxSpeedMph = 0;
   let totalDistanceMi = 0;
 
   for (let i = 1; i < points.length; i++) {
-    const delta = verticalDeltaMeters(points[i - 1], points[i]);
-    if (delta < 0) totalDescentMeters += Math.abs(delta);
-
     const speedMph = calculateSmoothedSpeedMph(points.slice(Math.max(0, i - 2), i + 1));
     if (speedMph > maxSpeedMph) maxSpeedMph = speedMph;
 

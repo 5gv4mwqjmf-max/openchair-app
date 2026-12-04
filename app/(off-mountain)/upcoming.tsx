@@ -37,10 +37,11 @@ import { db } from '@/src/config/firebase';
 import { useProfile, UserProfile, PlannedDate } from '@/src/context/ProfileContext';
 import { useAuth } from '@/src/context/AuthContext';
 import { useAppContext } from '@/src/context/AppContext';
-import { RESORT_BY_ID } from '@/src/data/resorts';
+import { router } from 'expo-router';
+import { RESORT_BY_ID, RESORTS } from '@/src/data/resorts';
 import { ProfilePreviewModal } from '@/src/components/ProfilePreviewModal';
 import { FlarePickerModal } from '@/src/components/FlarePickerModal';
-import { MatchModal } from '@/src/components/MatchModal';
+import { MatchWatcher } from '@/src/components/MatchWatcher';
 import {
   FilterModal,
   ActiveFilters,
@@ -112,7 +113,8 @@ export default function UpcomingScreen() {
   const { userProfile } = useProfile();
   const { authState } = useAuth();
   const { gridMode } = useAppContext();
-  const resortId   = userProfile?.resortId ?? 'crystal-mountain-wa';
+  // Home/last resort — location no longer nulls this out when the user leaves.
+  const resortId   = userProfile?.resortId ?? RESORTS[0]?.id ?? 'crystal-mountain-wa';
   const resortName = RESORT_BY_ID[resortId]?.name ?? 'Crystal Mountain';
 
   const [dateEntries, setDateEntries] = useState<DateEntry[]>([]);
@@ -132,10 +134,6 @@ export default function UpcomingScreen() {
   // Flare picker (allowed from upcoming board even when off-mountain)
   const [flareTarget, setFlareTarget] = useState<UserProfile | null>(null);
 
-  // Match celebration
-  const [matchInfo, setMatchInfo] = useState<{
-    chatId: string; targetName: string; targetPhoto?: string;
-  } | null>(null);
 
   // Filters
   const [filters, setFilters] = useState<ActiveFilters>(DEFAULT_FILTERS);
@@ -584,30 +582,13 @@ export default function UpcomingScreen() {
           mode={gridMode}
           senderId={authState?.uid ?? ''}
           source="upcoming"
+          resortId={resortId}
           onClose={() => setFlareTarget(null)}
-          onMatch={(chatId, targetName) => {
-            setMatchInfo({
-              chatId,
-              targetName,
-              targetPhoto: flareTarget.photos?.[0],
-            });
-            setFlareTarget(null);
-          }}
         />
       )}
 
-      {/* ── Match Celebration ─────────────────────────────────────────────── */}
-      {matchInfo && (
-        <MatchModal
-          visible={!!matchInfo}
-          targetName={matchInfo.targetName}
-          targetPhoto={matchInfo.targetPhoto}
-          onClose={() => setMatchInfo(null)}
-          onGoToInbox={() => {
-            setMatchInfo(null);
-          }}
-        />
-      )}
+      {/* ── Match Celebration (any newly matched flare) ──────────────────── */}
+      <MatchWatcher onGoToInbox={() => router.navigate('/(off-mountain)/inbox')} />
 
     </SafeAreaView>
   );

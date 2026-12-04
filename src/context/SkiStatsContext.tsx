@@ -59,8 +59,15 @@ import {
   matchNearestLodge,
 } from '@/src/utils/skiStatsAlgorithm';
 import { CRYSTAL_MOUNTAIN } from '@/src/data/crystalMountain';
+import { RESORT_TRAIL_DATA, RESORTS } from '@/src/data/resorts';
+import { useProfile } from '@/src/context/ProfileContext';
 
-const RESORT_ID          = 'crystal-mountain-wa';
+/**
+ * Fallback only — a real session always resolves its resort from
+ * LocationContext at start time. Trail matching uses that resort's data, not
+ * Crystal's.
+ */
+const DEFAULT_RESORT_ID  = RESORTS[0]?.id ?? 'crystal-mountain-wa';
 const POLL_INTERVAL_MS   = 5_000;
 const FIRESTORE_SYNC_MS  = 5 * 60_000;
 
@@ -91,6 +98,8 @@ const SkiStatsContext = createContext<SkiStatsContextValue | null>(null);
 
 export function SkiStatsProvider({ children }: { children: ReactNode }) {
   const { authState } = useAuth();
+  const { currentResortId } = useLocation();
+  const { userProfile } = useProfile();
   const { locationState } = useLocation();
 
   const [isTracking, setIsTracking]                   = useState(false);
@@ -114,6 +123,8 @@ export function SkiStatsProvider({ children }: { children: ReactNode }) {
   const currentLiftVertRef   = useRef(0);
   const pendingRunsRef       = useRef<RunSegment[]>([]);
   const dayStatsRef          = useRef<DayStats>(EMPTY_DAY_STATS);
+  // Resort for the active session — trails, lifts and lodges differ per resort
+  const resortIdRef          = useRef<string>(DEFAULT_RESORT_ID);
   const barometerRef         = useRef<{ pressure: number; altitude: number } | null>(null);
   const baroSubRef           = useRef<ReturnType<typeof Barometer.addListener> | null>(null);
   const pollTimerRef         = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -255,15 +266,27 @@ export function SkiStatsProvider({ children }: { children: ReactNode }) {
     setActivityState(newState);
     recentPointsRef.current = [...recent, point].slice(-10);
 
-    // Trail matching — identify which run/lift/lodge the user is at
+    // Lodge time — accumulate while the user sits still off a run/lift.
+    // Gaps longer than 10 min are ignored so a suspended app or a lunch break
+    // away from the app doesn't inflate the number.
+    if (newState === 'AT_LODGE' && prev) {
+      const minutes = (point.timestamp - prev.timestamp) / 60_000;
+      if (minutes > 0 && minutes <= 10) {
+        updateDayStats((s) => ({ ...s, lodgeTimeMinutes: s.lodgeTimeMinutes + minutes }));
+      }
+    }
+
+    // Trail matching — identify which run/lift/lodge the user is at.
+    // Uses the session's resort, falling back to the first registered resort.
+    const trails = RESORT_TRAIL_DATA[resortIdRef.current] ?? CRYSTAL_MOUNTAIN;
     if (newState === 'SKIING_RUN') {
-      const match = matchNearestRun(point, CRYSTAL_MOUNTAIN.runs);
+      const match = matchNearestRun(point, trails.runs);
       setCurrentLocationName(match?.run.name ?? null);
     } else if (newState === 'RIDING_LIFT') {
-      const liftName = matchNearestLift(point, CRYSTAL_MOUNTAIN.lifts);
+      const liftName = matchNearestLift(point, trails.lifts);
       setCurrentLocationName(liftName);
     } else if (newState === 'AT_LODGE') {
-      const lodgeName = matchNearestLodge(point, CRYSTAL_MOUNTAIN.lodges);
+      const lodgeName = matchNearestLodge(point, trails.lodges);
       setCurrentLocationName(lodgeName ?? 'Lodge');
     } else {
       setCurrentLocationName(null);
@@ -275,7 +298,8 @@ export function SkiStatsProvider({ children }: { children: ReactNode }) {
     currentRunPointsRef.current = [];
     if (points.length < 2) return;
 
-    const segment = computeRunSegment(points, CRYSTAL_MOUNTAIN.runs);
+    const trails = RESORT_TRAIL_DATA[resortIdRef.current] ?? CRYSTAL_MOUNTAIN;
+    const segment = computeRunSegment(points, trails.runs);
     if (!segment || !isValidRun(segment)) return;
 
     pendingRunsRef.current.push(segment);
@@ -362,6 +386,11 @@ export function SkiStatsProvider({ children }: { children: ReactNode }) {
     // Background permission is best-effort — we continue either way.
     // If denied, the foreground task still runs while the app is open.
 
+    // Resolve the resort once per session — it drives trail names, lift names
+    // and the resortId stamped on the session document.
+    resortIdRef.current =
+      currentResortId ?? userProfile?.resortId ?? DEFAULT_RESORT_ID;
+
     await AsyncStorage.removeItem(GPS_BUFFER_KEY);
     lastProcessedTsRef.current  = 0;
     recentPointsRef.current     = [];
@@ -379,7 +408,7 @@ export function SkiStatsProvider({ children }: { children: ReactNode }) {
 
     await setDoc(doc(db, 'skiSessions', sessionId), {
       userId:    uid,
-      resortId:  RESORT_ID,
+      resortId:  resortIdRef.current,
       date:      new Date().toISOString().split('T')[0],
       startTime: serverTimestamp(),
     }).catch((e) => { if (__DEV__) console.warn('[SkiStats] Session create failed:', e); });

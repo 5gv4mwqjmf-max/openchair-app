@@ -37,7 +37,7 @@ import { RESORT_BY_ID } from '@/src/data/resorts';
 import { UserProfile } from '@/src/context/ProfileContext';
 import { ProfilePreviewModal } from '@/src/components/ProfilePreviewModal';
 import { FlarePickerModal } from '@/src/components/FlarePickerModal';
-import { MatchModal } from '@/src/components/MatchModal';
+import { MatchWatcher } from '@/src/components/MatchWatcher';
 import {
   FilterModal,
   ActiveFilters,
@@ -53,6 +53,14 @@ const H_PAD        = 16;
 const COL_GAP      = 10;
 const CARD_WIDTH   = (SCREEN_WIDTH - H_PAD * 2 - COL_GAP) / 2;
 const CARD_HEIGHT  = CARD_WIDTH * (4 / 3);
+
+/**
+ * Presence TTL. `isAtResort` is only refreshed while the app is open and the
+ * user is actually at the resort, so someone who drove home and closed the app
+ * stays flagged until they next launch. Filtering on lastSeenAt keeps the grid
+ * honest without a scheduled job.
+ */
+const PRESENCE_TTL_MS = 45 * 60_000;
 
 // ─── Dating / Buddy toggle ────────────────────────────────────────────────────
 
@@ -249,10 +257,12 @@ export default function GridScreen() {
   // Flare picker
   const [flareTarget, setFlareTarget] = useState<UserProfile | null>(null);
 
-  // Match celebration
-  const [matchInfo, setMatchInfo] = useState<{
-    chatId: string; targetName: string; targetPhoto?: string;
-  } | null>(null);
+  // Re-evaluated every minute so stale presence ages off the grid
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(t);
+  }, []);
 
   // Filters
   const [filters, setFilters] = useState<ActiveFilters>(DEFAULT_FILTERS);
@@ -320,7 +330,12 @@ export default function GridScreen() {
 
   // ── Render ────────────────────────────────────────────────────────────────
 
-  const filteredUsers = applyFilters(users, filters, gridMode);
+  const presentUsers = users.filter((u) => {
+    const seenMs = u.lastSeenAt?.toMillis?.();
+    return typeof seenMs === 'number' && now - seenMs <= PRESENCE_TTL_MS;
+  });
+
+  const filteredUsers = applyFilters(presentUsers, filters, gridMode);
 
   const renderCard = useCallback(({ item }: { item: UserProfile }) => (
     <GridCard user={item} onPress={() => setSelected(item)} />
@@ -429,31 +444,13 @@ export default function GridScreen() {
           target={flareTarget}
           mode={gridMode}
           senderId={authState?.uid ?? ''}
+          resortId={currentResortId ?? undefined}
           onClose={() => setFlareTarget(null)}
-          onMatch={(chatId, targetName) => {
-            setMatchInfo({
-              chatId,
-              targetName,
-              targetPhoto: flareTarget.photos?.[0],
-            });
-            setFlareTarget(null);
-          }}
         />
       )}
 
-      {/* ── Match Celebration ────────────────────────────────────────────── */}
-      {matchInfo && (
-        <MatchModal
-          visible={!!matchInfo}
-          targetName={matchInfo.targetName}
-          targetPhoto={matchInfo.targetPhoto}
-          onClose={() => setMatchInfo(null)}
-          onGoToInbox={() => {
-            setMatchInfo(null);
-            router.navigate('/(on-mountain)/inbox');
-          }}
-        />
-      )}
+      {/* ── Match Celebration (listens for any newly matched flare) ──────── */}
+      <MatchWatcher onGoToInbox={() => router.navigate('/(on-mountain)/inbox')} />
 
     </SafeAreaView>
   );

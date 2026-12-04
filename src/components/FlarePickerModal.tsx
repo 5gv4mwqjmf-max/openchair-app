@@ -5,19 +5,19 @@
  *   1. Guard: flaresRemaining > 0
  *   2. Guard: no existing pending flare from me to this person
  *   3. Write: new flare doc (status = 'pending') + decrement flaresRemaining
- *   4. Listen: onSnapshot on the new flare doc — when status becomes 'matched'
- *      (set by the onFlareMatch Cloud Function), call onMatch(chatId, targetName)
  *
- * Match detection, reciprocal-flare checking, and chat creation are all handled
- * server-side by the onFlareMatch Cloud Function so they can't be manipulated
- * client-side. The Cloud Function also writes `chatId` onto the matched flare doc,
- * which the listener below reads to hand off to the parent's MatchModal.
+ * Match detection, reciprocal-flare checking and chat creation all happen
+ * server-side in onFlareMatch. The celebration is driven by MatchWatcher, which
+ * listens for *any* matched flare involving the user — a listener owned by this
+ * modal died the moment the sheet closed, so most matches were never surfaced.
  *
- * Required Firestore composite index (flares collection):
- *   fromUserId ASC  |  toUserId ASC  |  status ASC
+ * Required Firestore composite indexes (flares collection):
+ *   fromUserId ASC | toUserId ASC | status ASC              (duplicate guard)
+ *   toUserId ASC   | status ASC   | createdAt DESC          (MatchWatcher)
+ *   fromUserId ASC | status ASC   | createdAt DESC          (MatchWatcher)
  */
 
-import { useState, useEffect, useRef } from 'react';
+import { useState } from 'react';
 import {
   View,
   Text,
@@ -34,12 +34,11 @@ import {
 import {
   collection, doc, query, where, limit,
   getDocs, writeBatch, serverTimestamp, increment,
-  onSnapshot,
 } from 'firebase/firestore';
 import { db } from '@/src/config/firebase';
 import { useProfile, UserProfile } from '@/src/context/ProfileContext';
-
-const RESORT_ID = 'crystal-mountain-wa';
+import { useLocation } from '@/src/context/LocationContext';
+import { RESORTS } from '@/src/data/resorts';
 
 // ─── Preset flares ────────────────────────────────────────────────────────────
 
@@ -70,34 +69,31 @@ interface FlarePickerModalProps {
   mode:     'dating' | 'buddy';
   senderId: string;
   onClose:  () => void;
-  /** Called when the Cloud Function detects a mutual match; parent shows MatchModal. */
-  onMatch:  (chatId: string, targetName: string) => void;
   /** 'upcoming' allows sending from off-mountain via the Upcoming board */
   source?:  string;
+  /**
+   * Resort the flare is stamped with. Defaults to the resort the user is
+   * currently at, then their home resort, then the first registered resort.
+   */
+  resortId?: string;
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export function FlarePickerModal({
-  visible, target, mode, senderId, onClose, onMatch, source,
+  visible, target, mode, senderId, onClose, source, resortId,
 }: FlarePickerModalProps) {
   const { userProfile } = useProfile();
+  const { currentResortId } = useLocation();
+
+  // Never hardcode a resort — a Stevens Pass flare stamped as Crystal put the
+  // two users on different boards and produced matches that "didn't happen".
+  const flareResortId =
+    resortId ?? currentResortId ?? userProfile?.resortId ?? RESORTS[0]?.id ?? 'crystal-mountain-wa';
 
   const [selectedType, setSelectedType] = useState<string | null>(null);
   const [customInput,  setCustomInput]  = useState('');
   const [sending,      setSending]      = useState(false);
-
-  // Holds the active match-listener cleanup function so we can cancel it on unmount
-  const matchListenerRef = useRef<(() => void) | null>(null);
-  const matchTimerRef    = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Clean up any lingering match listener when the component unmounts
-  useEffect(() => {
-    return () => {
-      matchListenerRef.current?.();
-      if (matchTimerRef.current) clearTimeout(matchTimerRef.current);
-    };
-  }, []);
 
   function reset() {
     setSelectedType(null);
@@ -171,7 +167,7 @@ export function FlarePickerModal({
         type: selectedType,
         ...(customText ? { customText } : {}),
         ...(source ? { source } : {}),
-        resortId:  RESORT_ID,
+        resortId:  flareResortId,
         createdAt: serverTimestamp(),
         status:    'pending',
       });
@@ -181,38 +177,6 @@ export function FlarePickerModal({
       });
 
       await batch.commit();
-
-      // ── 3. Set up match listener on the new flare doc ─────────────────────
-      //    The onFlareMatch Cloud Function will set status='matched' and chatId
-      //    when a reciprocal flare is detected.
-      const capturedTargetName = target.displayName;
-
-      const unsub = onSnapshot(
-        newFlareRef,
-        (snap) => {
-          const data = snap.data();
-          if (data?.status === 'matched' && data?.chatId) {
-            // Match confirmed by Cloud Function — notify parent
-            unsub();
-            if (matchTimerRef.current) clearTimeout(matchTimerRef.current);
-            matchListenerRef.current = null;
-            onMatch(data.chatId as string, capturedTargetName);
-          }
-        },
-        (err) => {
-          // Listener error (e.g. permission revoked) — clean up silently
-          if (__DEV__) console.warn('FlarePickerModal match listener error:', err);
-          matchListenerRef.current = null;
-        },
-      );
-
-      matchListenerRef.current = unsub;
-
-      // Auto-cancel listener after 24 h (flare expiry window)
-      matchTimerRef.current = setTimeout(() => {
-        unsub();
-        matchListenerRef.current = null;
-      }, 24 * 60 * 60 * 1000);
 
       reset();
       Alert.alert(

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { doc, onSnapshot, Timestamp } from 'firebase/firestore';
 import { db } from '@/src/config/firebase';
 import { useAuth } from './AuthContext';
 
@@ -39,6 +39,9 @@ export interface UserProfile {
   genderCustom?: string;  // only when gender === 'self-describe'
   showMe?: string[];      // ['men', 'women', 'everyone', 'nonbinary']
   seasonStats?: SeasonStats;
+  /** Last presence heartbeat — drives the grid's staleness filter. */
+  lastSeenAt?: Timestamp;
+  lastResortId?: string;
 }
 
 type ProfileState = UserProfile | null | undefined; // undefined = still loading

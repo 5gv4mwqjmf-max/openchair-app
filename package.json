@@ -9,7 +9,9 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "test:rules": "npx --yes firebase-tools@15 emulators:exec --only firestore --project demo-openchair \"tsx tests/rules/firestore.rules.test.ts\""
+    "test:rules": "npx --yes firebase-tools@15 emulators:exec --only firestore --project demo-openchair \"tsx tests/rules/firestore.rules.test.ts\"",
+    "test:units": "tsx tests/algorithm/skiStats.test.ts",
+    "test": "npm run test:units && npm run test:rules"
   },
   "dependencies": {
     "@expo/ngrok": "^4.1.0",

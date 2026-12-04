@@ -44,15 +44,18 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       setLocationState(resort ? 'at-resort' : 'off-mountain');
       setCurrentResortId(resort?.id ?? null);
 
-      // Throttled Firestore write: update isAtResort + resortId at most once per 5 min
+      // Throttled Firestore write: update isAtResort at most once per 5 min.
+      // resortId is the user's home/last resort and is deliberately NOT cleared
+      // when they leave — the Upcoming board queries on it, so nulling it out
+      // made every returning user disappear from the planning board.
       if (authState) {
         const now = Date.now();
         if (now - lastWriteRef.current >= WRITE_THROTTLE_MS) {
           lastWriteRef.current = now;
           await updateDoc(doc(db, 'users', authState.uid), {
-            isAtResort:  !!resort,
-            resortId:    resort?.id ?? null,
-            lastSeenAt:  serverTimestamp(),
+            isAtResort: !!resort,
+            ...(resort ? { resortId: resort.id } : {}),
+            lastSeenAt: serverTimestamp(),
           });
         }
       }

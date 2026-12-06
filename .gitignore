@@ -37,3 +37,7 @@ firebase-debug.log
 
 # Claude Code
 .claude/
+
+# Xcode per-user state (contains the local macOS username)
+xcuserdata/
+*.xcuserstate
